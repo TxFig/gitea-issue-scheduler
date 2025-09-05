@@ -32,6 +32,28 @@ monthly on the 1st Monday
 * No back-filling of schedules; only future occurrences are created.
 * Cron syntax is intentionally excluded to keep templates readable by non-developers.
 
+---
+
+## Installation
+
+### 1. Clone Repository
+```shell
+git clone https://gitea.alluna.pt/Alluna/gitea-issue-scheduler
+cd gitea-issue-scheduler
+```
+
+### 2. Initialize python virtual environment
+```shell
+python -m venv .venv
+./.venv/Scripts/activate
+```
+
+### 3. Install dependencies
+```shell
+pip install -r requirements.txt
+```
+
+
 [1]: https://docs.gitea.io/en-us/development/api-usage/ "API Usage | Gitea Documentation"
 [2]: https://docs.gitea.com/usage/issue-pull-request-templates "Issue and Pull Request Templates | Gitea Documentation"
 [3]: https://pypi.org/project/recurrent/ "recurrent"
