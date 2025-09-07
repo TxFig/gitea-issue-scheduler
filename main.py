@@ -8,7 +8,7 @@ from slugify import slugify
 import random
 from datetime import datetime, timezone
 from recurrent.event_parser import RecurringEvent
-from dateutil.rrule import rrulestr
+from dateutil.rrule import rrulestr, rrule
 from dateutil.parser import isoparse
 from os import path
 import logging
@@ -27,6 +27,7 @@ API_ISSUE_CREATE    = API_PREFIX + "/repos/{owner}/{repo}/issues"
 
 
 logger = Logger(__name__)
+
 
 def api_request(base_url: str, path: str, token: str, data=None):
     if not data:
@@ -61,7 +62,7 @@ def get_replication_string_md(content: str) -> str | None:
     front_matter = parts[1]
     return get_replication_string_yaml(front_matter)
 
-def get_replication_rule(filepath: str, content: str) -> str | None:
+def get_replication(filepath: str, content: str) -> rrule | None:
     _, extension = path.splitext(filepath)
     if extension == ".md":
         replication = get_replication_string_md(content)
@@ -73,11 +74,7 @@ def get_replication_rule(filepath: str, content: str) -> str | None:
         return
     logger.log(logging.INFO, f"Replication text: \"{replication}\"")
 
-    recurrent = RecurringEvent()
-    recurrent.parse(replication)
-    logger.log(logging.INFO, f"Replication rule: {recurrent.get_RFC_rrule()}")
-    replication_rule = rrulestr(recurrent.get_RFC_rrule())
-    return replication_rule
+    return replication
 
 def random_color() -> str:
     red = random.randint(0, 255)
@@ -134,13 +131,24 @@ def get_last_issue_with_label(info: RequestData, target_label: str) -> datetime 
         return None
     return last_issue_create_date
 
+def create_issue(info: RequestData, template: dict, label_id: int):
+    logger.log(logging.INFO, f"Creating new issue")
+    api_request(info["base_url"],
+                API_ISSUE_CREATE.format(owner=info["owner"], repo=info["repo_name"]),
+                info["token"],
+                json.dumps({
+                    "title": template["title"] if template["title"] else template["name"],
+                    "body": template["content"],
+                    "labels": [label_id]
+                }).encode())
+
 def handle_template(info: RequestData, template):
     template_file_data = api_request(info["base_url"],
                                      API_FILE.format(owner=info["owner"], repo=info["repo_name"], filepath=template["file_name"]),
                                      info["token"])
 
     content = base64.b64decode(template_file_data["content"]).decode()
-    replication_rule = get_replication_rule(template_file_data["name"], content)
+    replication = get_replication(template_file_data["name"], content)
 
     target_label = f"replicated/{slugify(template["name"])}"
     logger.log(logging.INFO, f"Label name: {target_label}")
@@ -150,19 +158,25 @@ def handle_template(info: RequestData, template):
     last_issue_create_date = get_last_issue_with_label(info, target_label)
     if last_issue_create_date == None:
         logger.log(logging.INFO, f"No issues found with label")
-    else:
-        logger.log(logging.INFO, f"Last issue with label: {last_issue_create_date}")
+        create_issue(info, template, label_id)
+        return
 
-    if replication_rule.after(last_issue_create_date.replace(tzinfo=None)) <= datetime.now():
-        logger.log(logging.INFO, f"Creating new issue")
-        api_request(info["base_url"],
-                    API_ISSUE_CREATE.format(owner=info["owner"], repo=info["repo_name"]),
-                    info["token"],
-                    json.dumps({
-                        "title": template["title"] if template["title"] else template["name"],
-                        "body": template["content"],
-                        "labels": [label_id]
-                    }).encode())
+    logger.log(logging.INFO, f"Last issue with label: {last_issue_create_date}")
+
+    recurrent = RecurringEvent()
+    recurrent.parse(replication)
+    logger.log(logging.INFO, f"Replication rule: {recurrent.get_RFC_rrule()}")
+
+    # NOTE: If no dtstart is provided, rrulestr defaults to the current time.
+    # This causes rr.after(past_time) to return a recurrence after "now"
+    # instead of the past. To ensure correct behavior, set dtstart to the last
+    # issue creation date.
+    replication_rule = rrulestr(recurrent.get_RFC_rrule(), dtstart=last_issue_create_date)
+
+    if replication_rule.after(last_issue_create_date) <= datetime.now(timezone.utc):
+        create_issue(info, template, label_id)
+    else:
+        logger.log(logging.INFO, f"Minimum interval not reached")
 
 def handle_repo(url: str, token: str):
     split_url = urlsplit(url)
