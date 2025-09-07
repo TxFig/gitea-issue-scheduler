@@ -34,9 +34,9 @@ logger = Logger(__name__)
 
 def api_request(base_url: str, path: str, token: str, data=None):
     if not data:
-        logger.log(logging.INFO, f"Request GET {base_url + path}")
+        logger.log(logging.DEBUG, f"Request GET {base_url + path}")
     else:
-        logger.log(logging.INFO, f"Request POST {base_url + path} (data = {data})")
+        logger.log(logging.DEBUG, f"Request POST {base_url + path} (data = {data})")
 
     headers = {
         "Accept": "application/json",
@@ -119,7 +119,6 @@ def get_or_create_label(info: RequestData, target_label: str) -> int:
     return label_id
 
 def get_last_issue_with_label(info: RequestData, target_label: str) -> Literal["open-issue"] | datetime | None:
-    logger.log(logging.INFO, f"Searching issues with label: {target_label}")
     issues = api_request(info["base_url"],
                          API_ISSUES_SEARCH.format(owner=info["owner"], labels=target_label),
                          info["token"])
@@ -159,7 +158,7 @@ def handle_template(info: RequestData, template):
     target_label = f"replicated/{slugify(template["name"])}"
     logger.log(logging.INFO, f"Label name: {target_label}")
     label_id = get_or_create_label(info, target_label)
-    logger.log(logging.INFO, f"Label id: {label_id}")
+    logger.log(logging.DEBUG, f"Label id: {label_id}")
 
     last_issue_create_date = get_last_issue_with_label(info, target_label)
     if last_issue_create_date == "open-issue":
@@ -175,7 +174,7 @@ def handle_template(info: RequestData, template):
 
     recurrent = RecurringEvent()
     recurrent.parse(replication)
-    logger.log(logging.INFO, f"Replication rule: {recurrent.get_RFC_rrule()}")
+    logger.log(logging.DEBUG, f"Replication rule: {recurrent.get_RFC_rrule()}")
 
     # NOTE: If no dtstart is provided, rrulestr defaults to the current time.
     # This causes rr.after(past_time) to return a recurrence after "now"
@@ -236,10 +235,14 @@ def cli() -> ProgramConfig:
     parser.add_argument("--help"    , "-h"                , help="Show this help message", action="help")
     parser.add_argument("--config"  , "-c", default=CONFIG, help="Config file path")
     parser.add_argument("--log-file", "-l"                , help="Logger output file")
+    parser.add_argument("--verbose" , "-v"                , help="Enable detailed logging", action="store_true")
     args = parser.parse_args()
 
     if args.log_file:
         logger.add_file(args.log_file)
+
+    if args.verbose:
+        logger.setLevel(logging.DEBUG)
 
     return {
         "config_file_path": args.config,
@@ -252,3 +255,6 @@ if __name__ == "__main__":
 # TODO: add issue due date?
 # TODO: support more labels, different ref, assignees, milestone
 # TODO: write tests
+# TODO: add --dry-run
+# TODO: add --daemon
+# TODO: add --scan-interval or in config file
