@@ -10,6 +10,10 @@ from datetime import datetime, timezone
 from recurrent.event_parser import RecurringEvent
 from dateutil.rrule import rrulestr
 from dateutil.parser import isoparse
+from os import path
+import logging
+from logger import Logger
+from typing import TypedDict
 
 
 CONFIG = "config.toml"
@@ -22,7 +26,14 @@ API_ISSUES_SEARCH   = API_PREFIX + "/repos/issues/search?owner={owner}&labels={l
 API_ISSUE_CREATE    = API_PREFIX + "/repos/{owner}/{repo}/issues"
 
 
+logger = Logger(__name__)
+
 def api_request(base_url: str, path: str, token: str, data=None):
+    if not data:
+        logger.log(logging.INFO, f"Request GET {base_url + path}")
+    else:
+        logger.log(logging.INFO, f"Request POST {base_url + path} (data = {data})")
+
     headers = {
         "Accept": "application/json",
         "Authorization": f"token {token}",
@@ -36,21 +47,122 @@ def api_request(base_url: str, path: str, token: str, data=None):
     #     body = err.read().decode()
     #     pass
 
-def get_replication_string(content: str) -> str | None:
+
+def get_replication_string_yaml(yaml_string: str) -> str | None:
+    data = yaml.safe_load(yaml_string)
+    return data.get("replication")
+
+def get_replication_string_md(content: str) -> str | None:
     if not content.startswith("---"):
         return None
     parts = content.split("---", 2)
     if len(parts) < 3:
         return None
     front_matter = parts[1]
-    data = yaml.safe_load(front_matter)
-    return data.get("replication")
+    return get_replication_string_yaml(front_matter)
+
+def get_replication_rule(filepath: str, content: str) -> str | None:
+    _, extension = path.splitext(filepath)
+    if extension == ".md":
+        replication = get_replication_string_md(content)
+    else:
+        replication = get_replication_string_yaml(content)
+
+    if replication == None or type(replication) != str:
+        logger.log(logging.INFO, f"No replication text found")
+        return
+    logger.log(logging.INFO, f"Replication text: \"{replication}\"")
+
+    recurrent = RecurringEvent()
+    recurrent.parse(replication)
+    logger.log(logging.INFO, f"Replication rule: {recurrent.get_RFC_rrule()}")
+    replication_rule = rrulestr(recurrent.get_RFC_rrule())
+    return replication_rule
 
 def random_color() -> str:
     red = random.randint(0, 255)
     green = random.randint(0, 255)
     blue = random.randint(0, 255)
     return f"#{red:02x}{green:02x}{blue:02x}"
+
+
+class RequestData(TypedDict):
+    base_url: str
+    owner: str
+    repo_name: str
+    token: str
+
+def get_or_create_label(info: RequestData, target_label: str) -> int:
+    labels_data: list[dict] = api_request(info["base_url"],
+                                          API_GET_LABELS.format(owner=info["owner"], repo=info["repo_name"]),
+                                          info["token"])
+
+    label_id = None
+    for label in labels_data:
+        if label["name"] == target_label:
+            label_id = int(label["id"])
+            break
+    else:
+        logger.log(logging.INFO, f"Creating label {target_label}")
+        create_label_data = api_request(info["base_url"],
+                                        API_LABEL_CREATE.format(owner=info["owner"], repo=info["repo_name"]),
+                                        info["token"],
+                                        json.dumps({
+                                            "name": target_label,
+                                            "color": random_color(),
+                                        }).encode())
+        label_id = int(create_label_data["id"])
+    return label_id
+
+def get_last_issue_with_label(info: RequestData, target_label: str) -> datetime | None:
+    logger.log(logging.INFO, f"Searching issues with label: {target_label}")
+    issues = api_request(info["base_url"],
+                         API_ISSUES_SEARCH.format(owner=info["owner"], labels=target_label),
+                         info["token"])
+    issues = list(filter(lambda issue: issue["repository"]["name"] == info["repo_name"], issues))
+    last_issue_create_date = datetime.min.replace(tzinfo=timezone.utc)
+
+    for issue in issues:
+        if issue["state"] == "open":
+            logger.log(logging.INFO, "Found open issue with label")
+            return
+        create_at = isoparse(issue["created_at"])
+        if create_at > last_issue_create_date:
+            last_issue_create_date = create_at
+
+    if last_issue_create_date == datetime.min.replace(tzinfo=timezone.utc):
+        return None
+    return last_issue_create_date
+
+def handle_template(info: RequestData, template):
+    template_file_data = api_request(info["base_url"],
+                                     API_FILE.format(owner=info["owner"], repo=info["repo_name"], filepath=template["file_name"]),
+                                     info["token"])
+
+    content = base64.b64decode(template_file_data["content"]).decode()
+    replication_rule = get_replication_rule(template_file_data["name"], content)
+
+    target_label = f"replicated/{slugify(template["name"])}"
+    logger.log(logging.INFO, f"Label name: {target_label}")
+    label_id = get_or_create_label(info, target_label)
+    logger.log(logging.INFO, f"Label id: {label_id}")
+
+    last_issue_create_date = get_last_issue_with_label(info, target_label)
+    if last_issue_create_date == None:
+        logger.log(logging.INFO, f"No issues found with label")
+    else:
+        logger.log(logging.INFO, f"Last issue with label: {last_issue_create_date}")
+
+    if replication_rule.after(last_issue_create_date.replace(tzinfo=None)) <= datetime.now():
+        logger.log(logging.INFO, f"Creating new issue")
+        api_request(info["base_url"],
+                    API_ISSUE_CREATE.format(owner=info["owner"], repo=info["repo_name"]),
+                    info["token"],
+                    json.dumps({
+                        "title": template["title"] if template["title"] else template["name"],
+                        "body": template["content"],
+                        "labels": [label_id]
+                    }).encode())
 
 def handle_repo(url: str, token: str):
     split_url = urlsplit(url)
@@ -62,78 +174,18 @@ def handle_repo(url: str, token: str):
                                  API_ISSUE_TEMPLATES.format(owner=owner, repo=repo_name),
                                  token)
 
-    for template in templates_data:
-        template_file_data = api_request(base_url,
-                                         API_FILE.format(owner=owner, repo=repo_name, filepath=template["file_name"]),
-                                         token)
-
-        # TODO: check if file is yaml or md
-        replication = get_replication_string(
-            base64.b64decode(template_file_data["content"]).decode()
-        )
-        if replication == None or type(replication) != str:
-            continue
-
-        recurrent = RecurringEvent()
-        recurrent.parse(replication)
-        replication_rule = rrulestr(recurrent.get_RFC_rrule())
-
-        # Does the label exist?
-        target_label = f"replicated/{slugify(template["name"])}"
-        labels_data: list[dict] = api_request(base_url,
-                                              API_GET_LABELS.format(owner=owner, repo=repo_name),
-                                              token)
-
-        label_id = None
-        for label in labels_data:
-            if label["name"] == target_label:
-                label_id = int(label["id"])
-                break
-        else:
-            # Create Label
-            create_label_data = api_request(base_url,
-                                            API_LABEL_CREATE.format(owner=owner, repo=repo_name),
-                                            token,
-                                            json.dumps({
-                                                "name": target_label,
-                                                "color": random_color(),
-                                            }).encode())
-            label_id = int(create_label_data["id"])
-
-        # Get all issues with label
-        issues = api_request(base_url,
-                             API_ISSUES_SEARCH.format(owner=owner, labels=target_label),
-                             token)
-        last_issue_create_date = datetime.min.replace(tzinfo=timezone.utc)
-
-        for issue in issues:
-            if issue["state"] == "open":
-                return
-            create_at = isoparse(issue["created_at"])
-            if create_at > last_issue_create_date:
-                last_issue_create_date = create_at
-
-        def create_issue():
-            api_request(base_url,
-                        API_ISSUE_CREATE.format(owner=owner, repo=repo_name),
-                        token,
-                        json.dumps({
-                            "title": template["title"] if template["title"] else template["name"],
-                            "body": template["content"],
-                            "labels": [label_id]
-                        }).encode())
-
-        # No issues (Create issue)
-        if last_issue_create_date == datetime.min.replace(tzinfo=timezone.utc):
-            create_issue()
-            return
-
-        # Check if's time to create issue
-        if replication_rule.after(last_issue_create_date.replace(tzinfo=None)) <= datetime.now(): # not working
-            create_issue()
-
+    for index, template in enumerate(templates_data):
+        logger.log(logging.INFO, f"Processing template {index+1}/{len(templates_data)}: \"{template["file_name"]}\"")
+        with logger.indented():
+            handle_template({
+                "base_url": base_url,
+                "owner": owner,
+                "repo_name": repo_name,
+                "token": token,
+            }, template)
 
 def main():
+    logger.log(logging.INFO, f"Opening config file \"{CONFIG}\"")
     with open(CONFIG, "rb") as file:
         data = tomllib.load(file)
 
@@ -141,13 +193,16 @@ def main():
     if repos == None:
         raise Exception("No repos found in config file")
 
-    for repo in repos:
-        if repo.get("url") == None:
-            raise Exception("repo: url missing")
-        if repo.get("token") == None:
-            raise Exception("repo: token missing")
+    for index, repo in enumerate(repos):
+        logger.log(logging.INFO, f"Processing repo {index+1}/{len(repos)}: \"{repo.get("url")}\"")
 
-        handle_repo(repo["url"], repo["token"])
+        with logger.indented():
+            if repo.get("url") == None:
+                raise Exception("repo: url missing")
+            if repo.get("token") == None:
+                raise Exception("repo: token missing")
+
+            handle_repo(repo["url"], repo["token"])
 
 
 if __name__ == "__main__":
@@ -157,5 +212,4 @@ if __name__ == "__main__":
 # TODO: handle errors in api request
 # TODO: handle errors in yaml parsing
 # TODO: add issue due date?
-# TODO: support more labels, different ref, assignees, milestone, auto-close?
-# TODO: support specific label color?
+# TODO: support more labels, different ref, assignees, milestone
