@@ -1,7 +1,7 @@
 [[repo]]
-url = "https://demo.gitea.com/user1/repo1.git"
+url = "https://demo.gitea.com/user1/repo1"
 token = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
 
 [[repo]]
-url = "https://demo.gitea.com/user2/repo2.git"
+url = "https://demo.gitea.com/user2/repo2"
 token = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"

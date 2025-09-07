@@ -13,7 +13,8 @@ from dateutil.parser import isoparse
 from os import path
 import logging
 from logger import Logger
-from typing import TypedDict
+from typing import TypedDict, Literal
+import argparse
 
 
 CONFIG = "config.toml"
@@ -111,7 +112,7 @@ def get_or_create_label(info: RequestData, target_label: str) -> int:
         label_id = int(create_label_data["id"])
     return label_id
 
-def get_last_issue_with_label(info: RequestData, target_label: str) -> datetime | None:
+def get_last_issue_with_label(info: RequestData, target_label: str) -> Literal["open-issue"] | datetime | None:
     logger.log(logging.INFO, f"Searching issues with label: {target_label}")
     issues = api_request(info["base_url"],
                          API_ISSUES_SEARCH.format(owner=info["owner"], labels=target_label),
@@ -121,8 +122,7 @@ def get_last_issue_with_label(info: RequestData, target_label: str) -> datetime 
 
     for issue in issues:
         if issue["state"] == "open":
-            logger.log(logging.INFO, "Found open issue with label")
-            return
+            return "open-issue"
         create_at = isoparse(issue["created_at"])
         if create_at > last_issue_create_date:
             last_issue_create_date = create_at
@@ -156,6 +156,10 @@ def handle_template(info: RequestData, template):
     logger.log(logging.INFO, f"Label id: {label_id}")
 
     last_issue_create_date = get_last_issue_with_label(info, target_label)
+    if last_issue_create_date == "open-issue":
+        logger.log(logging.INFO, "Found open issue with label")
+        return
+
     if last_issue_create_date == None:
         logger.log(logging.INFO, f"No issues found with label")
         create_issue(info, template, label_id)
@@ -198,9 +202,12 @@ def handle_repo(url: str, token: str):
                 "token": token,
             }, template)
 
-def main():
-    logger.log(logging.INFO, f"Opening config file \"{CONFIG}\"")
-    with open(CONFIG, "rb") as file:
+class ProgramConfig(TypedDict):
+    config_file_path: str
+
+def main(program_config: ProgramConfig):
+    logger.log(logging.INFO, f"Opening config file \"{program_config["config_file_path"]}\"")
+    with open(program_config["config_file_path"], "rb") as file:
         data = tomllib.load(file)
 
     repos = data.get("repo")
@@ -218,10 +225,23 @@ def main():
 
             handle_repo(repo["url"], repo["token"])
 
+def cli() -> ProgramConfig:
+    parser = argparse.ArgumentParser("Gitea Issue Scheduler", add_help=False)
+    parser.add_argument("--help"    , "-h"                , help="Show this help message", action="help")
+    parser.add_argument("--config"  , "-c", default=CONFIG, help="Config file path")
+    parser.add_argument("--log-file", "-l"                , help="Logger output file")
+    args = parser.parse_args()
+
+    if args.log_file:
+        logger.add_file(args.log_file)
+
+    return {
+        "config_file_path": args.config,
+    }
 
 if __name__ == "__main__":
-    main()
-
+    config = cli()
+    main(config)
 
 # TODO: handle errors in api request
 # TODO: handle errors in yaml parsing
