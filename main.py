@@ -1,9 +1,11 @@
 import tomllib
+import urllib.error
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 import json
 import base64
 import yaml
+import yaml.error
 from slugify import slugify
 import random
 from datetime import datetime, timezone
@@ -42,16 +44,20 @@ def api_request(base_url: str, path: str, token: str, data=None):
         "Content-Type": "application/json"
     }
     request = Request(base_url + path, headers=headers, data=data)
-    # try:
-    with urlopen(request) as response:
-        return json.loads(response.read().decode("utf-8"))
-    # except urllib.error.HTTPError as err:
-    #     body = err.read().decode()
-    #     pass
+    try:
+        with urlopen(request) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as err:
+        logger.log(logging.ERROR, f"Http error: code: {err.code}, message: {err.msg}")
+        exit(1)
 
 
 def get_replication_string_yaml(yaml_string: str) -> str | None:
-    data = yaml.safe_load(yaml_string)
+    try:
+        data = yaml.safe_load(yaml_string)
+    except yaml.error.YAMLError as err:
+        logger.log(logging.ERROR, f"Yaml error: {err}")
+        exit(1)
     return data.get("replication")
 
 def get_replication_string_md(content: str) -> str | None:
@@ -243,7 +249,6 @@ if __name__ == "__main__":
     config = cli()
     main(config)
 
-# TODO: handle errors in api request
-# TODO: handle errors in yaml parsing
 # TODO: add issue due date?
 # TODO: support more labels, different ref, assignees, milestone
+# TODO: write tests
