@@ -25,8 +25,7 @@ API_ISSUE_TEMPLATES = API_PREFIX + "/repos/{owner}/{repo}/issue_templates"
 API_FILE            = API_PREFIX + "/repos/{owner}/{repo}/contents/{filepath}"
 API_GET_LABELS      = API_PREFIX + "/repos/{owner}/{repo}/labels"  # GET
 API_LABEL_CREATE    = API_PREFIX + "/repos/{owner}/{repo}/labels"  # POST
-API_ISSUES_SEARCH   = API_PREFIX + "/repos/issues/search?state=all&\
-                                        owner={owner}&labels={labels}"
+API_ISSUES_SEARCH   = API_PREFIX + "/repos/issues/search?state=all&\owner={owner}&labels={labels}"
 API_ISSUE_CREATE    = API_PREFIX + "/repos/{owner}/{repo}/issues"
 
 
@@ -81,11 +80,8 @@ def get_replication(filepath: str, content: str) -> rrule | None:
     else:
         replication = get_replication_string_yaml(content)
 
-    if replication is None or replication is not str:
-        logger.log(logging.INFO, f"Replication text not found or invalid")
-        return
-    logger.log(logging.INFO, f"Replication text: \"{replication}\"")
-
+    if replication is None or not isinstance(replication, str):
+        return None
     return replication
 
 
@@ -175,6 +171,10 @@ def handle_template(info: RequestData, template):
 
     content = base64.b64decode(template_file_data["content"]).decode()
     replication = get_replication(template_file_data["name"], content)
+    if replication is None:
+        logger.log(logging.INFO, f"Replication text not found or invalid")
+        return
+    logger.log(logging.INFO, f"Replication text: \"{replication}\"")
 
     target_label = f"replicated/{slugify(template["name"])}"
     logger.log(logging.INFO, f"Label name: {target_label}")
@@ -190,7 +190,6 @@ def handle_template(info: RequestData, template):
         logger.log(logging.INFO, f"No issues found with label")
         create_issue(info, template, label_id)
         return
-
     logger.log(logging.INFO, f"Last issue with label: {last_issue_create_date}")
 
     recurrent = RecurringEvent()
@@ -325,11 +324,14 @@ def cli() -> ProgramConfig:
 
 
 if __name__ == "__main__":
-    config = cli()
     try:
+        config = cli()
         main(config)
     except KeyboardInterrupt:
         exit(0)
+    except Exception as err:
+        logger.log(logging.FATAL, f"Unhandled Error: {err}")
+        exit(1)
 
 # TODO: add issue due date?
 # TODO: support more labels, different ref, assignees, milestone
