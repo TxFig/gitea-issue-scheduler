@@ -65,3 +65,6 @@ class Logger(logging.Logger):
         file_handler = logging.FileHandler(filepath)
         file_handler.setFormatter(self.file_formatter)
         self.addHandler(file_handler)
+
+
+logger = Logger(__name__)
