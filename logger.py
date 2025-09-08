@@ -22,11 +22,11 @@ class Logger(logging.Logger):
     LOG_INDENT_SIZE = 4
     Stream_Format = "%(black)s[%(asctime)s] (%(name)s) %(log_color)s%(levelname)s%(reset)s: %(green)s%(indented_message)s"
     Colors = {
-        "DEBUG": "cyan",
+        "DEBUG": "white",
         "INFO": "blue",
         "WARNING": "yellow",
         "ERROR": "red",
-        "CRITICAL": "bold_red"
+        "CRITICAL": "light_red"
     }
     File_Format = "[%(asctime)s] (%(name)s) %(levelname)s: %(indented_message)s"
 

@@ -17,9 +17,9 @@ import logging
 from logger import Logger
 from typing import TypedDict, Literal
 import argparse
+import time
 
 
-CONFIG = "config.toml"
 API_PREFIX = "/api/v1"
 API_ISSUE_TEMPLATES = API_PREFIX + "/repos/{owner}/{repo}/issue_templates"
 API_FILE            = API_PREFIX + "/repos/{owner}/{repo}/contents/{filepath}"
@@ -48,7 +48,7 @@ def api_request(base_url: str, path: str, token: str, data=None):
         with urlopen(request) as response:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as err:
-        logger.log(logging.ERROR, f"Http error: code: {err.code}, message: {err.msg}")
+        logger.log(logging.FATAL, f"Http error: code: {err.code}, message: {err.msg}")
         exit(1)
 
 
@@ -56,7 +56,7 @@ def get_replication_string_yaml(yaml_string: str) -> str | None:
     try:
         data = yaml.safe_load(yaml_string)
     except yaml.error.YAMLError as err:
-        logger.log(logging.ERROR, f"Yaml error: {err}")
+        logger.log(logging.FATAL, f"Yaml error: {err}")
         exit(1)
     return data.get("replication")
 
@@ -209,6 +209,22 @@ def handle_repo(url: str, token: str):
 
 class ProgramConfig(TypedDict):
     config_file_path: str
+    daemon_mode: bool
+    scan_interval: int
+
+def process_repos(repos: list[dict]):
+    for index, repo in enumerate(repos):
+        logger.log(logging.INFO, f"Processing repo {index+1}/{len(repos)}: \"{repo.get("url")}\"")
+
+        with logger.indented():
+            if repo.get("url") == None:
+                logger.log(logging.FATAL, "repo: url missing")
+                exit(1)
+            if repo.get("token") == None:
+                logger.log(logging.FATAL, "repo: token missing")
+                exit(1)
+
+            handle_repo(repo["url"], repo["token"])
 
 def main(program_config: ProgramConfig):
     logger.log(logging.INFO, f"Opening config file \"{program_config["config_file_path"]}\"")
@@ -217,25 +233,32 @@ def main(program_config: ProgramConfig):
 
     repos = data.get("repo")
     if repos == None:
-        raise Exception("No repos found in config file")
+        logger.log(logging.FATAL, "No repos found in config file")
+        exit(1)
 
-    for index, repo in enumerate(repos):
-        logger.log(logging.INFO, f"Processing repo {index+1}/{len(repos)}: \"{repo.get("url")}\"")
+    if (program_config["daemon_mode"]):
+        while True:
+            process_repos(repos)
+            time.sleep(program_config["scan_interval"])
 
-        with logger.indented():
-            if repo.get("url") == None:
-                raise Exception("repo: url missing")
-            if repo.get("token") == None:
-                raise Exception("repo: token missing")
+    process_repos(repos)
 
-            handle_repo(repo["url"], repo["token"])
 
 def cli() -> ProgramConfig:
     parser = argparse.ArgumentParser("Gitea Issue Scheduler", add_help=False)
-    parser.add_argument("--help"    , "-h"                , help="Show this help message", action="help")
-    parser.add_argument("--config"  , "-c", default=CONFIG, help="Config file path")
-    parser.add_argument("--log-file", "-l"                , help="Logger output file")
-    parser.add_argument("--verbose" , "-v"                , help="Enable detailed logging", action="store_true")
+    parser.add_argument("--help", "-h",
+                        help="Show this help message", action="help")
+    parser.add_argument("--config", "-c", default="config.toml",
+                        help="Config file path")
+    parser.add_argument("--log-file", "-l",
+                        help="Write logs to file")
+    parser.add_argument("--verbose", "-v",
+                        help="Enable detailed logging", action="store_true")
+    parser.add_argument("--daemon", "-d",
+                        help="Run continuously", action="store_true")
+    parser.add_argument("--scan-interval", "-s",
+                        default=86400,
+                        help="Scan interval in seconds (only used with --daemon mode)")
     args = parser.parse_args()
 
     if args.log_file:
@@ -244,17 +267,30 @@ def cli() -> ProgramConfig:
     if args.verbose:
         logger.setLevel(logging.DEBUG)
 
+    if args.daemon:
+        try:
+            ivalue = int(args.scan_interval)
+        except:
+            logger.log(logging.FATAL, "Invalid scan interval: must be an integer")
+            exit(1)
+        if ivalue <= 0:
+            logger.log(logging.FATAL, "Invalid scan interval: must be positive")
+            exit(1)
+
     return {
         "config_file_path": args.config,
+        "daemon_mode": args.daemon,
+        "scan_interval": int(args.scan_interval)
     }
 
 if __name__ == "__main__":
     config = cli()
-    main(config)
+    try:
+        main(config)
+    except KeyboardInterrupt:
+        exit(0)
 
 # TODO: add issue due date?
 # TODO: support more labels, different ref, assignees, milestone
 # TODO: write tests
 # TODO: add --dry-run
-# TODO: add --daemon
-# TODO: add --scan-interval or in config file
