@@ -23,9 +23,10 @@ import time
 API_PREFIX = "/api/v1"
 API_ISSUE_TEMPLATES = API_PREFIX + "/repos/{owner}/{repo}/issue_templates"
 API_FILE            = API_PREFIX + "/repos/{owner}/{repo}/contents/{filepath}"
-API_GET_LABELS      = API_PREFIX + "/repos/{owner}/{repo}/labels" # GET
-API_LABEL_CREATE    = API_PREFIX + "/repos/{owner}/{repo}/labels" # POST
-API_ISSUES_SEARCH   = API_PREFIX + "/repos/issues/search?owner={owner}&labels={labels}&state=all"
+API_GET_LABELS      = API_PREFIX + "/repos/{owner}/{repo}/labels"  # GET
+API_LABEL_CREATE    = API_PREFIX + "/repos/{owner}/{repo}/labels"  # POST
+API_ISSUES_SEARCH   = API_PREFIX + "/repos/issues/search?state=all&\
+                                        owner={owner}&labels={labels}"
 API_ISSUE_CREATE    = API_PREFIX + "/repos/{owner}/{repo}/issues"
 
 
@@ -36,7 +37,8 @@ def api_request(base_url: str, path: str, token: str, data=None):
     if not data:
         logger.log(logging.DEBUG, f"Request GET {base_url + path}")
     else:
-        logger.log(logging.DEBUG, f"Request POST {base_url + path} (data = {data})")
+        logger.log(logging.DEBUG,
+                   f"Request POST {base_url + path} (data = {data})")
 
     headers = {
         "Accept": "application/json",
@@ -48,7 +50,8 @@ def api_request(base_url: str, path: str, token: str, data=None):
         with urlopen(request) as response:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as err:
-        logger.log(logging.FATAL, f"Http error: code: {err.code}, message: {err.msg}")
+        logger.log(logging.FATAL,
+                   f"Http error: code: {err.code}, message: {err.msg}")
         exit(1)
 
 
@@ -60,6 +63,7 @@ def get_replication_string_yaml(yaml_string: str) -> str | None:
         exit(1)
     return data.get("replication")
 
+
 def get_replication_string_md(content: str) -> str | None:
     if not content.startswith("---"):
         return None
@@ -69,6 +73,7 @@ def get_replication_string_md(content: str) -> str | None:
     front_matter = parts[1]
     return get_replication_string_yaml(front_matter)
 
+
 def get_replication(filepath: str, content: str) -> rrule | None:
     _, extension = path.splitext(filepath)
     if extension == ".md":
@@ -76,12 +81,13 @@ def get_replication(filepath: str, content: str) -> rrule | None:
     else:
         replication = get_replication_string_yaml(content)
 
-    if replication == None or type(replication) != str:
-        logger.log(logging.INFO, f"No replication text found")
+    if replication is None or replication is not str:
+        logger.log(logging.INFO, f"Replication text not found or invalid")
         return
     logger.log(logging.INFO, f"Replication text: \"{replication}\"")
 
     return replication
+
 
 def random_color() -> str:
     red = random.randint(0, 255)
@@ -96,10 +102,12 @@ class RequestData(TypedDict):
     repo_name: str
     token: str
 
+
 def get_or_create_label(info: RequestData, target_label: str) -> int:
-    labels_data: list[dict] = api_request(info["base_url"],
-                                          API_GET_LABELS.format(owner=info["owner"], repo=info["repo_name"]),
-                                          info["token"])
+    labels_data: list[dict] = api_request(
+        info["base_url"],
+        API_GET_LABELS.format(owner=info["owner"], repo=info["repo_name"]),
+        info["token"])
 
     label_id = None
     for label in labels_data:
@@ -108,21 +116,28 @@ def get_or_create_label(info: RequestData, target_label: str) -> int:
             break
     else:
         logger.log(logging.INFO, f"Creating label {target_label}")
-        create_label_data = api_request(info["base_url"],
-                                        API_LABEL_CREATE.format(owner=info["owner"], repo=info["repo_name"]),
-                                        info["token"],
-                                        json.dumps({
-                                            "name": target_label,
-                                            "color": random_color(),
-                                        }).encode())
+        create_label_data = api_request(
+            info["base_url"],
+            API_LABEL_CREATE.format(owner=info["owner"], repo=info["repo_name"]),
+            info["token"],
+            json.dumps({
+                "name": target_label,
+                "color": random_color(),
+            }).encode())
         label_id = int(create_label_data["id"])
     return label_id
 
-def get_last_issue_with_label(info: RequestData, target_label: str) -> Literal["open-issue"] | datetime | None:
-    issues = api_request(info["base_url"],
-                         API_ISSUES_SEARCH.format(owner=info["owner"], labels=target_label),
-                         info["token"])
-    issues = list(filter(lambda issue: issue["repository"]["name"] == info["repo_name"], issues))
+
+def get_last_issue_with_label(
+    info: RequestData, target_label: str
+) -> Literal["open-issue"] | datetime | None:
+    issues = api_request(
+        info["base_url"],
+        API_ISSUES_SEARCH.format(owner=info["owner"], labels=target_label),
+        info["token"])
+    issues = list(filter(
+        lambda issue: issue["repository"]["name"] == info["repo_name"],
+        issues))
     last_issue_create_date = datetime.min.replace(tzinfo=timezone.utc)
 
     for issue in issues:
@@ -136,21 +151,27 @@ def get_last_issue_with_label(info: RequestData, target_label: str) -> Literal["
         return None
     return last_issue_create_date
 
+
 def create_issue(info: RequestData, template: dict, label_id: int):
     logger.log(logging.INFO, f"Creating new issue")
-    api_request(info["base_url"],
-                API_ISSUE_CREATE.format(owner=info["owner"], repo=info["repo_name"]),
-                info["token"],
-                json.dumps({
-                    "title": template["title"] if template["title"] else template["name"],
-                    "body": template["content"],
-                    "labels": [label_id]
-                }).encode())
+    api_request(
+        info["base_url"],
+        API_ISSUE_CREATE.format(owner=info["owner"], repo=info["repo_name"]),
+        info["token"],
+        json.dumps({
+            "title": template["title"] or template["name"],
+            "body": template["content"],
+            "labels": [label_id]
+        }).encode())
+
 
 def handle_template(info: RequestData, template):
-    template_file_data = api_request(info["base_url"],
-                                     API_FILE.format(owner=info["owner"], repo=info["repo_name"], filepath=template["file_name"]),
-                                     info["token"])
+    template_file_data = api_request(
+        info["base_url"],
+        API_FILE.format(
+            owner=info["owner"], repo=info["repo_name"],
+            filepath=template["file_name"]),
+        info["token"])
 
     content = base64.b64decode(template_file_data["content"]).decode()
     replication = get_replication(template_file_data["name"], content)
@@ -165,7 +186,7 @@ def handle_template(info: RequestData, template):
         logger.log(logging.INFO, "Found open issue with label")
         return
 
-    if last_issue_create_date == None:
+    if last_issue_create_date is None:
         logger.log(logging.INFO, f"No issues found with label")
         create_issue(info, template, label_id)
         return
@@ -180,12 +201,14 @@ def handle_template(info: RequestData, template):
     # This causes rr.after(past_time) to return a recurrence after "now"
     # instead of the past. To ensure correct behavior, set dtstart to the last
     # issue creation date.
-    replication_rule = rrulestr(recurrent.get_RFC_rrule(), dtstart=last_issue_create_date)
+    replication_rule = rrulestr(recurrent.get_RFC_rrule(),
+                                dtstart=last_issue_create_date)
 
     if replication_rule.after(last_issue_create_date) <= datetime.now(timezone.utc):
         create_issue(info, template, label_id)
     else:
         logger.log(logging.INFO, f"Minimum interval not reached")
+
 
 def handle_repo(url: str, token: str):
     split_url = urlsplit(url)
@@ -193,12 +216,15 @@ def handle_repo(url: str, token: str):
     path_parts = split_url.path[1:].split("/")
     owner, repo_name = filter(lambda part: part != "", path_parts)
 
-    templates_data = api_request(base_url,
-                                 API_ISSUE_TEMPLATES.format(owner=owner, repo=repo_name),
-                                 token)
+    templates_data = api_request(
+        base_url,
+        API_ISSUE_TEMPLATES.format(owner=owner, repo=repo_name),
+        token)
 
     for index, template in enumerate(templates_data):
-        logger.log(logging.INFO, f"Processing template {index+1}/{len(templates_data)}: \"{template["file_name"]}\"")
+        logger.log(logging.INFO,
+                   f"Processing template {index+1}/{len(templates_data)}:\
+                    \"{template["file_name"]}\"")
         with logger.indented():
             handle_template({
                 "base_url": base_url,
@@ -207,32 +233,38 @@ def handle_repo(url: str, token: str):
                 "token": token,
             }, template)
 
+
 class ProgramConfig(TypedDict):
     config_file_path: str
     daemon_mode: bool
     scan_interval: int
 
+
 def process_repos(repos: list[dict]):
     for index, repo in enumerate(repos):
-        logger.log(logging.INFO, f"Processing repo {index+1}/{len(repos)}: \"{repo.get("url")}\"")
+        logger.log(logging.INFO,
+                   f"Processing repo {index+1}/{len(repos)}:\
+                    \"{repo.get("url")}\"")
 
         with logger.indented():
-            if repo.get("url") == None:
+            if repo.get("url") is None:
                 logger.log(logging.FATAL, "repo: url missing")
                 exit(1)
-            if repo.get("token") == None:
+            if repo.get("token") is None:
                 logger.log(logging.FATAL, "repo: token missing")
                 exit(1)
 
             handle_repo(repo["url"], repo["token"])
 
+
 def main(program_config: ProgramConfig):
-    logger.log(logging.INFO, f"Opening config file \"{program_config["config_file_path"]}\"")
+    logger.log(logging.INFO,
+               f"Opening config file \"{program_config["config_file_path"]}\"")
     with open(program_config["config_file_path"], "rb") as file:
         data = tomllib.load(file)
 
     repos = data.get("repo")
-    if repos == None:
+    if repos is None:
         logger.log(logging.FATAL, "No repos found in config file")
         exit(1)
 
@@ -246,19 +278,25 @@ def main(program_config: ProgramConfig):
 
 def cli() -> ProgramConfig:
     parser = argparse.ArgumentParser("Gitea Issue Scheduler", add_help=False)
-    parser.add_argument("--help", "-h",
-                        help="Show this help message", action="help")
-    parser.add_argument("--config", "-c", default="config.toml",
-                        help="Config file path")
-    parser.add_argument("--log-file", "-l",
-                        help="Write logs to file")
-    parser.add_argument("--verbose", "-v",
-                        help="Enable detailed logging", action="store_true")
-    parser.add_argument("--daemon", "-d",
-                        help="Run continuously", action="store_true")
-    parser.add_argument("--scan-interval", "-s",
-                        default=86400,
-                        help="Scan interval in seconds (only used with --daemon mode)")
+    parser.add_argument(
+        "--help", "-h",
+        help="Show this help message", action="help")
+    parser.add_argument(
+        "--config", "-c", default="config.toml",
+        help="Config file path")
+    parser.add_argument(
+        "--log-file", "-l",
+        help="Write logs to file")
+    parser.add_argument(
+        "--verbose", "-v",
+        help="Enable detailed logging", action="store_true")
+    parser.add_argument(
+        "--daemon", "-d",
+        help="Run continuously", action="store_true")
+    parser.add_argument(
+        "--scan-interval", "-s",
+        default=86400,
+        help="Scan interval in seconds (only used with --daemon mode)")
     args = parser.parse_args()
 
     if args.log_file:
@@ -270,11 +308,13 @@ def cli() -> ProgramConfig:
     if args.daemon:
         try:
             ivalue = int(args.scan_interval)
-        except:
-            logger.log(logging.FATAL, "Invalid scan interval: must be an integer")
+        except ValueError:
+            logger.log(logging.FATAL,
+                       "Invalid scan interval: must be an integer")
             exit(1)
         if ivalue <= 0:
-            logger.log(logging.FATAL, "Invalid scan interval: must be positive")
+            logger.log(logging.FATAL,
+                       "Invalid scan interval: must be positive")
             exit(1)
 
     return {
@@ -282,6 +322,7 @@ def cli() -> ProgramConfig:
         "daemon_mode": args.daemon,
         "scan_interval": int(args.scan_interval)
     }
+
 
 if __name__ == "__main__":
     config = cli()
