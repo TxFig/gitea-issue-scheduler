@@ -9,13 +9,13 @@ Add a `replication:` field to the front-matter of any template and write a plain
 
 * **Repo + token list** – A small config file maps repositories to personal-access tokens; the daemon authenticates with the standard `Authorization: token …` header used by the Gitea REST API. ([Gitea Documentation][1])
 * **Template scan** – Each repository is checked for `ISSUE_TEMPLATE*.{md,yml}` files that Gitea recognises, and their YAML/MD front-matter is parsed. ([Gitea Documentation][2])
-* **Schedule parsing** – The text in `replication:` is fed to a natural-language recurrence parser (either **recurrent** or **quickadd**) to obtain an RRULE-like object. ([PyPI][3], [GitHub][4])
+* **Schedule parsing** – The text in `replication:` is fed to a natural-language recurrence parser (**recurrent**) to obtain an RRULE-like object. ([GitHub][3])
 * **Decision engine** – If `rrule.after(last_issue_time) ≤ now` and no open Issue with label `replicated/<template-slug>` exists, the service POSTs a new Issue; closed Issues serve as the audit trail.
 * **Observability** – CLI flags enable dry-run mode and expose Prometheus metrics.
 
 ---
 
-## Accepted `replication:` phrases
+## Example `replication:` phrases
 
 ```
 weekly
@@ -36,6 +36,8 @@ monthly on the 1st Monday
 
 ## Installation
 
+Requires python >= 3.8 ([Python][4])
+
 ### 1. Clone Repository
 ```shell
 git clone https://gitea.alluna.pt/Alluna/gitea-issue-scheduler
@@ -53,8 +55,18 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
+---
+
+## CLI Arguments
+
+- `--config <filepath>`: Config file path (default: `config.toml`)
+- `--log-file <filepath>`: Write logs to file
+- `--verbose`: Enable detailed logging
+- `--daemon`: Run continuously
+- `--scan-interval <interval>`: Scan interval in seconds (only used with `--daemon` mode)
+
 
 [1]: https://docs.gitea.io/en-us/development/api-usage/ "API Usage | Gitea Documentation"
 [2]: https://docs.gitea.com/usage/issue-pull-request-templates "Issue and Pull Request Templates | Gitea Documentation"
-[3]: https://pypi.org/project/recurrent/ "recurrent"
-[4]: https://github.com/Acreom/quickadd "Acreom/quickadd: Parse natural language time and date ..."
+[3]: https://github.com/kvh/recurrent "recurrent"
+[4]: https://python.org/ "Python"

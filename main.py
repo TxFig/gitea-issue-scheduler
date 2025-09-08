@@ -25,7 +25,7 @@ API_ISSUE_TEMPLATES = API_PREFIX + "/repos/{owner}/{repo}/issue_templates"
 API_FILE            = API_PREFIX + "/repos/{owner}/{repo}/contents/{filepath}"
 API_GET_LABELS      = API_PREFIX + "/repos/{owner}/{repo}/labels"  # GET
 API_LABEL_CREATE    = API_PREFIX + "/repos/{owner}/{repo}/labels"  # POST
-API_ISSUES_SEARCH   = API_PREFIX + "/repos/issues/search?state=all&\owner={owner}&labels={labels}"
+API_ISSUES_SEARCH   = API_PREFIX + "/repos/issues/search?state=all&owner={owner}&labels={labels}"
 API_ISSUE_CREATE    = API_PREFIX + "/repos/{owner}/{repo}/issues"
 
 
@@ -337,3 +337,4 @@ if __name__ == "__main__":
 # TODO: support more labels, different ref, assignees, milestone
 # TODO: write tests
 # TODO: add --dry-run
+# TODO: parallel mode?
