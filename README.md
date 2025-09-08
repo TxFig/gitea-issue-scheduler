@@ -57,6 +57,14 @@ pip install -r requirements.txt
 
 ---
 
+## Run
+
+In python virtual environment:
+```
+python main.py
+```
+---
+
 ## CLI Arguments
 
 - `--config <filepath>`: Config file path (default: `config.toml`)
