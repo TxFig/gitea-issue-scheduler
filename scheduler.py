@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 from logger import logger
 import yaml
 import yaml.error
-from dateutil.rrule import rrule
 from recurrent.event_parser import RecurringEvent
 from dateutil.rrule import rrulestr
 

@@ -135,7 +135,7 @@ def main(program_config: cli.SchedulerConfig):
         logger.log(logging.FATAL, "No repos found in config file")
         exit(1)
 
-    if (program_config["daemon_mode"]):
+    if program_config["daemon_mode"]:
         while True:
             process_repos(repos)
             time.sleep(program_config["scan_interval"])

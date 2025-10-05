@@ -44,7 +44,12 @@ class RequestData(TypedDict):
     token: str
 
 
-class Template(TypedDict): pass
+class Template(TypedDict):
+    title: str
+    name: str
+    content: str
+    file_name: str
+
 def get_issue_templates(data: RequestData) -> list[Template]:
     return call_api(
         data["base_url"],
@@ -52,7 +57,10 @@ def get_issue_templates(data: RequestData) -> list[Template]:
         data["token"])
 
 
-class File(TypedDict): pass
+class File(TypedDict):
+    name: str
+    content: str
+
 def get_file(data: RequestData, filepath: str) -> File:
     return call_api(
         data["base_url"],
@@ -101,7 +109,7 @@ def get_issues(data: RequestData, label_name: str) -> list[Issue]:
 
 
 def create_issue(data: RequestData, template: Template, label_id: int) -> Issue:
-    call_api(
+    return call_api(
         data["base_url"],
         API_ISSUE_CREATE.format(owner=data["owner"], repo=data["repo_name"]),
         data["token"],
