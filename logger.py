@@ -22,8 +22,7 @@ class ColoredIndentFormatter(IndentFormatter, ColoredFormatter):
 
 class Logger(logging.Logger):
     LOG_INDENT_SIZE = 4
-    Stream_Format = "%(black)s[%(asctime)s] (%(name)s)\
-        %(log_color)s%(levelname)s%(reset)s: %(green)s%(indented_message)s"
+    Stream_Format = "%(light_white)s[%(asctime)s] (%(name)s) %(log_color)s%(levelname)s%(reset)s: %(green)s%(indented_message)s"
     Colors = {
         "DEBUG": "white",
         "INFO": "blue",

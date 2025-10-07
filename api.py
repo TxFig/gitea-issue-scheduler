@@ -1,4 +1,4 @@
-from urllib.parse import urljoin
+from urllib.parse import urljoin, quote_plus
 from urllib.request import Request, urlopen
 import urllib.error
 import json
@@ -8,6 +8,7 @@ from logger import logger
 
 
 API_PREFIX = "/api/v1"
+# NOTE: issue_templates endpoint only looks for folders with issue templates
 API_ISSUE_TEMPLATES = API_PREFIX + "/repos/{owner}/{repo}/issue_templates"
 API_FILE            = API_PREFIX + "/repos/{owner}/{repo}/contents/{filepath}"
 API_GET_LABELS      = API_PREFIX + "/repos/{owner}/{repo}/labels"  # GET
@@ -95,21 +96,30 @@ def create_label(data: RequestData, name: str, color: str) -> Label | None:
         }).encode())
 
 
+class IssueRepository(TypedDict):
+    name: str
+
 class Issue(TypedDict):
     state: Literal["open"] | Literal["closed"]
     created_at: str
+    repository: IssueRepository
 
-def get_issues(data: RequestData, label_name: str) -> list[Issue]:
+def get_issues(data: RequestData, label_name: str) -> list[Issue] | None:
     issues: list[Issue] | None = call_api(
         data["base_url"],
-        API_ISSUES_SEARCH.format(owner=data["owner"], labels=label_name),
+        API_ISSUES_SEARCH.format(
+            owner=data["owner"],
+            labels=quote_plus(label_name)
+        ),
         data["token"]
     )
     if issues is None:
-        return []
-    return list(filter(
-        lambda issue: issue["repository"]["name"] == data["repo_name"],
-        issues))
+        return None
+    return [
+        issue
+        for issue in issues
+        if issue["repository"]["name"] == data["repo_name"]
+    ]
 
 
 def create_issue(data: RequestData, template: Template, label_id: int) -> Issue:

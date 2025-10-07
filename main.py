@@ -39,12 +39,7 @@ def ensure_label_exists(req_data: api.RequestData, label_name: str) -> int | Non
     return int(label["id"])
 
 
-def find_latest_issue_by_label(
-    req_data: api.RequestData, label_name: str
-) -> api.Issue | None:
-    issues = api.get_issues(req_data, label_name)
-    if len(issues) == 0:
-        return None
+def get_lastest_issue_by_created_at(issues: list[api.Issue]) -> api.Issue:
     return sorted(issues,
                   key=lambda issue: isoparse(issue["created_at"]),
                   reverse=True)[0]
@@ -71,23 +66,33 @@ def process_issue_template(req_data: api.RequestData, template: api.Template):
     logger.log(logging.INFO, f"Label name: {label_name}")
     label_id = ensure_label_exists(req_data, label_name)
     if label_id is None:
+        logger.log(logging.ERROR, f"Error getting label {label_name}")
         return
     logger.log(logging.DEBUG, f"Label id: {label_id}")
 
-    latest_issue = find_latest_issue_by_label(req_data, label_name)
-    if latest_issue is None:
+    issues = api.get_issues(req_data, label_name)
+    if issues is None:
+        logger.log(logging.ERROR, f"Error getting issues with label {label_name}")
+        return
+
+    if len(issues) == 0:
         logger.log(logging.INFO, f"No issues found with label")
         logger.log(logging.INFO, f"Creating new issue")
         api.create_issue(req_data, template, label_id)
         return
 
+    latest_issue = get_lastest_issue_by_created_at(issues)
     if latest_issue["state"] == "open":
         logger.log(logging.INFO, "Found open issue with label")
         return
     last_issue_date = isoparse(latest_issue["created_at"])
     logger.log(logging.INFO, f"Last issue with label: {last_issue_date}")
 
-    if scheduler.is_replication_due(replication, last_issue_date):
+    should_create_issue = scheduler.is_replication_due(replication, last_issue_date)
+    if should_create_issue is None:
+        return
+
+    if should_create_issue:
         logger.log(logging.INFO, f"Creating new issue")
         api.create_issue(req_data, template, label_id)
     else:
@@ -205,6 +210,7 @@ if __name__ == "__main__":
         logger.log(logging.FATAL, f"Unhandled Error: {err}")
         traceback.print_exception(err)
         exit(1)
+
 
 # TODO: support more labels, different ref, assignees, milestone
 # TODO: add --dry-run
