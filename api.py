@@ -1,7 +1,8 @@
+from urllib.parse import urljoin
 from urllib.request import Request, urlopen
 import urllib.error
 import json
-from typing import TypedDict, Literal
+from typing import TypedDict, Literal, Any
 import logging
 from logger import logger
 
@@ -15,26 +16,27 @@ API_ISSUES_SEARCH   = API_PREFIX + "/repos/issues/search?state=all&owner={owner}
 API_ISSUE_CREATE    = API_PREFIX + "/repos/{owner}/{repo}/issues"
 
 
-def call_api(base_url: str, path: str, token: str, data=None):
+def call_api(base_url: str, path: str, token: str, data=None) -> Any | None:
+    url = urljoin(base_url, path)
     if not data:
-        logger.log(logging.DEBUG, f"Request GET {base_url + path}")
+        logger.log(logging.DEBUG, f"Request GET {url}")
     else:
         logger.log(logging.DEBUG,
-                   f"Request POST {base_url + path} (data = {data})")
+                   f"Request POST {url} (data = {data})")
 
     headers = {
         "Accept": "application/json",
         "Authorization": f"token {token}",
         "Content-Type": "application/json"
     }
-    request = Request(base_url + path, headers=headers, data=data)
+    request = Request(url, data, headers)
     try:
         with urlopen(request) as response:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as err:
-        logger.log(logging.FATAL,
+        logger.log(logging.ERROR,
                    f"Http error: code: {err.code}, message: {err.msg}")
-        exit(1)
+        return None
 
 
 class RequestData(TypedDict):
@@ -50,7 +52,7 @@ class Template(TypedDict):
     content: str
     file_name: str
 
-def get_issue_templates(data: RequestData) -> list[Template]:
+def get_issue_templates(data: RequestData) -> list[Template] | None:
     return call_api(
         data["base_url"],
         API_ISSUE_TEMPLATES.format(owner=data["owner"], repo=data["repo_name"]),
@@ -61,7 +63,7 @@ class File(TypedDict):
     name: str
     content: str
 
-def get_file(data: RequestData, filepath: str) -> File:
+def get_file(data: RequestData, filepath: str) -> File | None:
     return call_api(
         data["base_url"],
         API_FILE.format(
@@ -72,9 +74,9 @@ def get_file(data: RequestData, filepath: str) -> File:
 
 class Label(TypedDict):
     name: str
-    id: int
+    id: str
 
-def get_labels(data: RequestData) -> list[Label]:
+def get_labels(data: RequestData) -> list[Label] | None:
     return call_api(
         data["base_url"],
         API_GET_LABELS.format(owner=data["owner"], repo=data["repo_name"]),
@@ -82,7 +84,7 @@ def get_labels(data: RequestData) -> list[Label]:
     )
 
 
-def create_label(data: RequestData, name: str, color: str) -> Label:
+def create_label(data: RequestData, name: str, color: str) -> Label | None:
     return call_api(
         data["base_url"],
         API_LABEL_CREATE.format(owner=data["owner"], repo=data["repo_name"]),
@@ -98,11 +100,13 @@ class Issue(TypedDict):
     created_at: str
 
 def get_issues(data: RequestData, label_name: str) -> list[Issue]:
-    issues = call_api(
+    issues: list[Issue] | None = call_api(
         data["base_url"],
         API_ISSUES_SEARCH.format(owner=data["owner"], labels=label_name),
         data["token"]
     )
+    if issues is None:
+        return []
     return list(filter(
         lambda issue: issue["repository"]["name"] == data["repo_name"],
         issues))

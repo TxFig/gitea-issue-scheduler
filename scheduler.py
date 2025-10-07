@@ -8,12 +8,12 @@ from recurrent.event_parser import RecurringEvent
 from dateutil.rrule import rrulestr
 
 
-def parse_replication_from_yaml(yaml_string: str) -> str | None:
+def parse_replication_from_yaml(content: str) -> str | None:
     try:
-        data = yaml.safe_load(yaml_string)
-    except yaml.error.YAMLError as err:
-        logger.log(logging.FATAL, f"Yaml error: {err}")
-        exit(1)
+        data = yaml.safe_load(content)
+    except yaml.error.YAMLError:
+        logger.log(logging.ERROR, f"Error parsing yaml content")
+        return None
     return data.get("replication")
 
 
@@ -31,10 +31,10 @@ def extract_replication_rule(filepath: str, content: str) -> str | None:
     _, extension = path.splitext(filepath)
     if extension == ".md":
         replication = parse_replication_from_markdown(content)
-    else:
+    else: # .yml or .yaml
         replication = parse_replication_from_yaml(content)
 
-    if replication is None or not isinstance(replication, str):
+    if not isinstance(replication, str):
         return None
     return replication
 

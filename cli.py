@@ -7,7 +7,7 @@ from logger import logger
 class SchedulerConfig(TypedDict):
     config_file_path: str
     daemon_mode: bool
-    scan_interval: int
+    scan_interval: int  # seconds
 
 
 def parse() -> SchedulerConfig:
